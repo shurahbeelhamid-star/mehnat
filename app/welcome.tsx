@@ -170,7 +170,7 @@ export default function Welcome() {
 const styles = StyleSheet.create({
   dots: { justifyContent: 'center', gap: 6, paddingTop: 14 },
   dot: { height: 8, borderRadius: 4 },
-  lang: { borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8 },
+  lang: { borderWidth: 1.5, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8, justifyContent: 'center', alignItems: 'center' },
   setting: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 8 },
   footer: { padding: 16, gap: 10, borderTopWidth: StyleSheet.hairlineWidth },
 });
