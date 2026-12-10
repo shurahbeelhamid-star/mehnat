@@ -35,6 +35,7 @@ export default function ClassEdit() {
 
   const [subjectId, setSubjectId] = useState<string | undefined>(existing?.subjectId ?? (data.subjects.length === 1 ? data.subjects[0].id : undefined));
   const [title, setTitle] = useState(existing?.title ?? '');
+  const [kind, setKind] = useState<'class' | 'quiz'>(existing?.kind === 'quiz' ? 'quiz' : 'class');
   const [days, setDays] = useState<number[]>(existing?.days ?? (Number.isInteger(firstDay) && firstDay >= 0 && firstDay <= 6 ? [firstDay] : []));
   const [start, setStart] = useState(existing?.start ?? startDefault);
   const [end, setEnd] = useState(existing?.end ?? plus(startDefault, 45));
@@ -61,7 +62,7 @@ export default function ClassEdit() {
     if (!subjectId || !subject) return setError(t.needSubject);
     if (!days.length) return setError(t.pickDays);
     if (end <= start) return setError(t.endAfterStart);
-    const slot: ClassSlot = { id: existing?.id ?? newId(), subjectId, title, days, start, end, place, remind };
+    const slot: ClassSlot = { id: existing?.id ?? newId(), subjectId, title, days, start, end, place, remind, kind: kind === 'quiz' ? 'quiz' : undefined };
     app.saveClass(slot);
     app.tap('success');
     if (remind !== null) {
@@ -76,6 +77,15 @@ export default function ClassEdit() {
 
   return (
     <Screen header={<Header title={existing ? t.editClass : t.newClass} />}>
+      <View style={{ flexDirection: row, flexWrap: 'wrap', gap: 8 }}>
+        <Chip label={t.slotClass} icon="book-outline" selected={kind === 'class'} onPress={() => setKind('class')} />
+        <Chip label={t.quizTime} icon="help-circle-outline" selected={kind === 'quiz'} onPress={() => setKind('quiz')} />
+      </View>
+      {kind === 'quiz' ? (
+        <Txt size={12} color={colors.muted}>
+          {t.quizTimeHint}
+        </Txt>
+      ) : null}
       <SectionTitle>{t.subject}</SectionTitle>
       <Pressable
         accessibilityRole="button"

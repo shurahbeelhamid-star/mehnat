@@ -58,6 +58,7 @@ export default function DeckScreen() {
         <View style={{ gap: 10 }}>
           <Button label={t.reviewBtn(due)} icon="play" disabled={!due} onPress={() => router.push({ pathname: '/review', params: { deck: deck.id } })} />
           <Button label={t.practiceAll} icon="shuffle" kind="secondary" onPress={() => router.push({ pathname: '/review', params: { deck: deck.id, mode: 'all' } })} />
+          <Button label={t.deckQuiz} icon="help-circle-outline" kind="secondary" onPress={() => router.push({ pathname: '/quiz/play', params: { mode: 'deck', src: `deck:${deck.id}`, n: '10' } })} />
           <Txt size={12} color={colors.muted} center>
             {t.practiceText}
           </Txt>

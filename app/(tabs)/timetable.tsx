@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { AddButton, Button, Card, EmptyState, Icon, Screen, TitleRow, Txt, useRow } from '../../components/ui';
+import { AddButton, Button, Card, EmptyState, Icon, IconButton, Screen, TitleRow, Txt, useRow } from '../../components/ui';
 import { dayOfWeek } from '../../lib/dates';
 import { fmtTime } from '../../lib/format';
 import { classesOn, toMinutes } from '../../lib/stats';
@@ -57,11 +57,13 @@ export default function Timetable() {
         list.map((c) => {
           const isNow = wd === todayWd && toMinutes(c.start) <= nowMin && nowMin < toMinutes(c.end);
           const color = app.subjectColor(c.subjectId);
+          const quiz = c.kind === 'quiz';
+          const name = c.title || (quiz ? t.quizTime : app.subjectName(c.subjectId));
           return (
             <Card
               key={c.id}
               onPress={() => router.push({ pathname: '/class/edit', params: { id: c.id } })}
-              label={c.title || app.subjectName(c.subjectId)}
+              label={name}
               style={[{ flexDirection: row, alignItems: 'center', gap: 12 }, isNow && { borderColor: colors.accent, borderWidth: 2 }]}
             >
               <View style={[styles.bar, { backgroundColor: color }]} />
@@ -75,15 +77,23 @@ export default function Timetable() {
               </View>
               <View style={{ flex: 1, gap: 2 }}>
                 <Txt size={16} weight="semi" numberOfLines={1}>
-                  {c.title || app.subjectName(c.subjectId)}
+                  {name}
                 </Txt>
-                {c.title || c.place ? (
+                {c.title || c.place || quiz ? (
                   <Txt size={13} color={colors.muted} numberOfLines={1}>
-                    {[c.title ? app.subjectName(c.subjectId) : '', c.place].filter(Boolean).join(' · ')}
+                    {[c.title || quiz ? app.subjectName(c.subjectId) : '', c.place].filter(Boolean).join(' · ')}
                   </Txt>
                 ) : null}
               </View>
-              {isNow ? (
+              {quiz ? (
+                <IconButton
+                  name="play-circle"
+                  size={30}
+                  color={colors.accent}
+                  label={t.startQuiz}
+                  onPress={() => router.push({ pathname: '/quiz/play', params: { mode: 'quick', src: `subject:${c.subjectId}`, n: '10' } })}
+                />
+              ) : isNow ? (
                 <View style={[styles.nowPill, { backgroundColor: colors.accent }]}>
                   <Txt size={12} weight="bold" color={colors.accentText}>
                     {t.classNow}

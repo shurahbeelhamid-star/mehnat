@@ -70,6 +70,17 @@ export default function Timer() {
               onPress={() => app.startTimer('break', data.settings.breakMin, subjId)}
             />
           ) : null}
+          {isFocus ? (
+            <Button
+              label={t.quickQuiz5}
+              icon="help-circle-outline"
+              kind="secondary"
+              onPress={() => {
+                app.clearFinished();
+                router.replace({ pathname: '/quiz/play', params: { mode: 'quick', src: subjId ? `subject:${subjId}` : 'all', n: '5' } });
+              }}
+            />
+          ) : null}
           <Button
             label={t.anotherRound}
             icon="refresh"

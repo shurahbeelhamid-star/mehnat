@@ -3,18 +3,19 @@ import React, { useCallback, useState } from 'react';
 import { Linking, Pressable, Share, StyleSheet, View } from 'react-native';
 import { TimePicker } from '../components/TimePicker';
 import { Card, Chip, Confirm, Divider, Header, Icon, ListRow, LogoMark, Notice, Screen, SectionTitle, Sheet, Toggle, Txt, useRow } from '../components/ui';
-import { exportBackup, pickBackup } from '../lib/backup';
 import { fmtDuration, fmtTime } from '../lib/format';
 import { LANG_NAMES } from '../lib/i18n';
 import { askExact, askPermission, exactAllowed, hasPermission, openAppSettings } from '../lib/notify';
 import { useApp } from '../lib/store';
 import { APP_NAME, APP_VERSION, CONTACT_EMAIL, PACKAGE, PLAY_URL } from '../lib/theme';
-import type { Data, Settings as S } from '../lib/types';
+import type { Settings as S } from '../lib/types';
 import { LANGS } from '../lib/types';
 
 const GOALS = [30, 60, 90, 120, 180, 240];
 const FOCUS = [15, 25, 45, 60];
 const BREAKS = [5, 10, 15];
+const QUIZ_GOALS = [10, 20, 30, 50];
+const QUIZ_CAPS = [50, 100, 150, 200, 300];
 
 export default function Settings() {
   const app = useApp();
@@ -24,7 +25,6 @@ export default function Settings() {
   const [langOpen, setLangOpen] = useState(false);
   const [timeFor, setTimeFor] = useState<'reviewTime' | 'studyTime' | null>(null);
   const [notice, setNotice] = useState('');
-  const [restore, setRestore] = useState<Data | null>(null);
   const [wipe, setWipe] = useState(false);
   const [notifOk, setNotifOk] = useState(true);
   const [exactOk, setExactOk] = useState(true);
@@ -44,18 +44,6 @@ export default function Settings() {
       setNotifOk(ok);
       if (!ok) setNotice(t.notifBlocked);
     }
-  };
-
-  const doExport = async () => {
-    const ok = await exportBackup(data);
-    if (!ok) setNotice(t.backupFailed);
-  };
-
-  const doPick = async () => {
-    const res = await pickBackup(s);
-    if (res === null) return;
-    if (res === 'bad') setNotice(t.restoreBad);
-    else setRestore(res);
   };
 
   const block = (icon: string, title: string, children: React.ReactNode) => (
@@ -145,15 +133,29 @@ export default function Settings() {
         <ListRow icon="phone-portrait-outline" title={t.haptics} right={<Toggle value={s.haptics} onChange={(v) => app.updateSettings({ haptics: v })} label={t.haptics} />} />
       </Card>
 
+      <SectionTitle>{t.quizTitle}</SectionTitle>
+      <Card style={{ gap: 0, paddingVertical: 4 }}>
+        {block(
+          'flag-outline',
+          t.quizGoalSetting,
+          QUIZ_GOALS.map((g) => (
+            <Chip key={g} label={String(g)} selected={s.quizGoal === g} onPress={() => app.updateSettings({ quizGoal: g, quizCap: Math.max(s.quizCap, g) })} />
+          )),
+        )}
+        <Divider />
+        {block(
+          'hand-left-outline',
+          t.quizCapSetting,
+          QUIZ_CAPS.map((g) => <Chip key={g} label={String(g)} selected={s.quizCap === g} onPress={() => app.updateSettings({ quizCap: g, quizGoal: Math.min(s.quizGoal, g) })} />),
+        )}
+        <Txt size={12} color={colors.muted} style={{ paddingBottom: 8 }}>
+          {t.quizCapText}
+        </Txt>
+      </Card>
+
       <SectionTitle>{t.backup}</SectionTitle>
       <Card style={{ gap: 0, paddingVertical: 4 }}>
-        <Txt size={13} color={colors.muted} style={{ paddingVertical: 8 }}>
-          {t.backupText}
-        </Txt>
-        <Divider />
-        <ListRow icon="share-outline" title={t.saveBackup} onPress={doExport} />
-        <Divider />
-        <ListRow icon="download-outline" title={t.restoreBackup} onPress={doPick} />
+        <ListRow icon="cloud-upload-outline" title={t.backup} onPress={() => router.navigate('/backup')} />
       </Card>
 
       <SectionTitle>{t.about}</SectionTitle>
@@ -219,17 +221,6 @@ export default function Settings() {
         }}
       />
       <Notice visible={!!notice} text={notice} onClose={() => setNotice('')} />
-      <Confirm
-        visible={!!restore}
-        text={t.restoreConfirm}
-        okLabel={t.restoreBackup}
-        onCancel={() => setRestore(null)}
-        onOk={() => {
-          if (restore) app.replaceAll(restore);
-          setRestore(null);
-          setNotice(t.restoreDone);
-        }}
-      />
       <Confirm
         visible={wipe}
         text={t.deleteAllConfirm}

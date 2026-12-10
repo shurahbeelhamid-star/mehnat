@@ -32,7 +32,7 @@ const useLastResponse: () => Notifications.NotificationResponse | null | undefin
 
 /** Only these screens can be opened from a notification. */
 function safeUrl(url: unknown): string | null {
-  if (url === '/timetable' || url === '/review' || url === '/focus' || url === '/timer') return url;
+  if (url === '/timetable' || url === '/review' || url === '/focus' || url === '/timer' || url === '/quiz' || url === '/backup') return url;
   if (typeof url === 'string' && /^\/exam\/[a-z0-9]{4,40}$/.test(url)) return url;
   return null;
 }
@@ -65,7 +65,8 @@ function Root() {
         if (data.exams.some((e) => e.id === examId)) router.push({ pathname: '/exam/[id]', params: { id: examId } });
       } else if (url === '/review') router.push('/review');
       else if (url === '/timer') router.push('/timer');
-      else router.navigate(url as '/timetable' | '/focus');
+      else if (url === '/quiz') router.push('/quiz');
+      else router.navigate(url as '/timetable' | '/focus' | '/backup');
     }, 50);
   }, [show, lastResponse, data.settings.onboarded, data.exams]);
 

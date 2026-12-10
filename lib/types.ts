@@ -24,6 +24,8 @@ export type ClassSlot = {
   place: string;
   /** Minutes before the start to remind, or null for no reminder. */
   remind: number | null;
+  /** 'quiz' marks a quiz time in the timetable. */
+  kind?: 'class' | 'quiz';
 };
 
 /** Time spent studying, from the focus timer or added by hand. */
@@ -67,6 +69,8 @@ export type Exam = {
   place: string;
   topics: Topic[];
   remind: boolean;
+  /** Quiz questions to answer each day for this exam's subject (0 = no goal). */
+  quizGoal?: number;
 };
 
 /** A focus timer that is running or paused. Kept in storage so it survives the app being closed. */
@@ -94,6 +98,54 @@ export type Settings = {
   examReminders: boolean;
   haptics: boolean;
   onboarded: boolean;
+  /** Quiz questions a day that count as "today's quiz done". */
+  quizGoal: number;
+  /** Most quiz questions allowed in one day, so the quiz never becomes an endless game. */
+  quizCap: number;
+};
+
+// ---------- Quiz ----------
+
+/** A question the student wrote. */
+export type OwnQuestion = {
+  id: string;
+  subjectId?: string;
+  /** Short topic name for the weak-topics report (optional). */
+  topic: string;
+  type: 'mcq' | 'tf' | 'typed';
+  text: string;
+  /** mcq: the 4 options. */
+  options: string[];
+  /** mcq: index of the right option. tf: 1 = true, 0 = false. */
+  correct: number;
+  /** typed: the right answer. */
+  answer: string;
+  createdAt: string;
+};
+
+/** How well one question is known. box 0 = comes back today, higher boxes come back later. */
+export type QuizMem = { box: number; due: string; right: number; wrong: number };
+
+/** A maths question answered wrong, kept for "mistakes" review. */
+export type MathMistake = { id: string; text: string; answer: string; topic: string; level: number };
+
+export type QuizDay = { answered: number; correct: number; points: number; quizzes: number };
+
+export type QuizData = {
+  own: OwnQuestion[];
+  /** key: "c:<cardId>" for flashcards, "q:<id>" for own questions. */
+  mem: Record<string, QuizMem>;
+  days: Record<string, QuizDay>;
+  /** day -> subject key ('' = none, 'math' = maths) -> [answered, correct] */
+  subj: Record<string, Record<string, [number, number]>>;
+  /** "subjectKey|topic" -> [answered, correct] */
+  topics: Record<string, [number, number]>;
+  points: number;
+  /** badge id -> day it was earned */
+  badges: Record<string, string>;
+  /** class level for maths practice, 1..10 */
+  mathLevel: number;
+  mathMistakes: MathMistake[];
 };
 
 export type Data = {
@@ -107,4 +159,5 @@ export type Data = {
   reviews: Record<string, number>;
   timer: ActiveTimer | null;
   settings: Settings;
+  quiz: QuizData;
 };

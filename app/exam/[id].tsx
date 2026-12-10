@@ -1,9 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Button, Card, Confirm, Dot, Field, Header, Icon, IconButton, Num, ProgressBar, Screen, SectionTitle, Txt, useRow } from '../../components/ui';
+import { Button, Card, Chip, Confirm, Dot, Field, Header, Icon, IconButton, Num, ProgressBar, Screen, SectionTitle, Txt, useRow } from '../../components/ui';
 import { addDays } from '../../lib/dates';
 import { fmtDay, fmtDuration, fmtTime } from '../../lib/format';
+import { answeredOn, itemsFor, readiness } from '../../lib/quiz';
 import { daysLeft, minutesBetween, topicShare, topicsPerDay } from '../../lib/stats';
 import { useApp } from '../../lib/store';
 
@@ -29,6 +30,9 @@ export default function ExamScreen() {
   const doneN = exam.topics.filter((x) => x.done).length;
   const perDay = topicsPerDay(exam, day);
   const studied = exam.subjectId ? minutesBetween(data.sessions, addDays(day, -6), day, exam.subjectId) : 0;
+  const ready = readiness(data, exam);
+  const todayQuiz = exam.subjectId ? answeredOn(data.quiz, day, exam.subjectId) : 0;
+  const hasQuestions = itemsFor(data, { kind: 'exam', id: exam.id }).length > 0;
 
   const message =
     d < 0 ? t.examPast : d === 0 ? t.examToday : exam.topics.length && doneN === exam.topics.length ? t.allTopicsDone : perDay ? t.perDay(perDay) : '';
@@ -146,6 +150,62 @@ export default function ExamScreen() {
             </Card>
           ) : null}
           <Button label={t.studyForExam} icon="play" onPress={study} />
+        </>
+      ) : null}
+
+      {/* Quiz for this exam */}
+      {d >= 0 ? (
+        <>
+          <SectionTitle>{t.quizTitle}</SectionTitle>
+          <Card style={{ gap: 10 }}>
+            {ready !== null ? (
+              <View style={{ gap: 4 }}>
+                <View style={{ flexDirection: row, alignItems: 'center', gap: 8 }}>
+                  <Txt size={14} weight="semi" style={{ flex: 1 }}>
+                    {t.readiness}
+                  </Txt>
+                  <Num size={16} color={color}>{`${Math.round(ready * 100)}%`}</Num>
+                </View>
+                <ProgressBar value={ready} color={color} />
+                <Txt size={11} color={colors.muted}>
+                  {t.readinessHint}
+                </Txt>
+              </View>
+            ) : null}
+            {exam.subjectId ? (
+              <>
+                <Txt size={13} weight="bold" color={colors.muted}>
+                  {t.examQuizGoal}
+                </Txt>
+                <View style={{ flexDirection: row, flexWrap: 'wrap', gap: 8 }}>
+                  {[0, 5, 10, 20, 30].map((g) => (
+                    <Chip key={g} label={g ? String(g) : t.remindOff} selected={(exam.quizGoal || 0) === g} onPress={() => app.saveExam({ ...exam, quizGoal: g || undefined })} />
+                  ))}
+                </View>
+                {exam.quizGoal ? (
+                  <Txt size={13} color={todayQuiz >= exam.quizGoal ? colors.good : colors.textSoft}>
+                    {t.examQuizToday(todayQuiz, exam.quizGoal)}
+                  </Txt>
+                ) : null}
+                <Button
+                  label={t.examQuizBtn}
+                  icon="help-circle-outline"
+                  kind="secondary"
+                  disabled={!hasQuestions}
+                  onPress={() => router.push({ pathname: '/quiz/play', params: { mode: 'exam', src: `exam:${exam.id}`, n: '10' } })}
+                />
+                {!hasQuestions ? (
+                  <Txt size={12} color={colors.muted}>
+                    {t.examNoQuestions}
+                  </Txt>
+                ) : null}
+              </>
+            ) : (
+              <Txt size={13} color={colors.muted}>
+                {t.examNeedSubject}
+              </Txt>
+            )}
+          </Card>
         </>
       ) : null}
 

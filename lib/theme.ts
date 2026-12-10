@@ -74,4 +74,4 @@ export const WEBSITE = 'datapips.net';
 export const PRIVACY_URL = 'https://datapips.net/mehnat-privacy/';
 export const PACKAGE = 'net.datapips.mehnat';
 export const PLAY_URL = `https://play.google.com/store/apps/details?id=${PACKAGE}`;
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';

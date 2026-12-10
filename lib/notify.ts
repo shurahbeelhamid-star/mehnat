@@ -2,6 +2,7 @@
 // Each reminder is a one-time alarm for a real date, planned for the next days.
 // The plan is rebuilt every time the app opens or data changes, so it always
 // matches the timetable, the cards that are due and the exams.
+import { File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import { AppState, Linking, Platform } from 'react-native';
 import { addDays, dayOfWeek, parseKey, today } from './dates';
@@ -104,7 +105,11 @@ function atTime(day: string, hhmm: string, minusMinutes = 0): Date {
 
 export type Plan = { id: string; date: Date; title: string; body: string; data: Record<string, unknown> };
 
-export function buildPlan(data: Data, t: Strings, rtl: boolean, subjectName: (id?: string) => string, now = new Date()): Plan[] {
+/**
+ * backupDue: the day the "keep a copy of your backup" reminder is due (or null).
+ * When that day has passed without a backup, it comes again every 7 days, never daily.
+ */
+export function buildPlan(data: Data, t: Strings, rtl: boolean, subjectName: (id?: string) => string, backupDue: string | null = null, now = new Date()): Plan[] {
   const out: Plan[] = [];
   const start = today();
   const s = data.settings;
@@ -113,6 +118,12 @@ export function buildPlan(data: Data, t: Strings, rtl: boolean, subjectName: (id
     if (p.date.getTime() > soon) out.push(p);
   };
 
+  if (backupDue) {
+    let bd = backupDue;
+    while (atTime(bd, '20:00').getTime() <= soon) bd = addDays(bd, 7);
+    if (bd <= addDays(start, HORIZON_DAYS)) push({ id: `b-${bd}`, date: atTime(bd, '20:00'), title: t.notifBackupTitle, body: t.notifBackupBody, data: { url: '/backup' } });
+  }
+
   for (let i = 0; i < HORIZON_DAYS; i++) {
     const day = addDays(start, i);
     const wd = dayOfWeek(day);
@@ -120,12 +131,13 @@ export function buildPlan(data: Data, t: Strings, rtl: boolean, subjectName: (id
     // Classes in the timetable
     for (const c of data.classes) {
       if (c.remind === null || !c.days.includes(wd)) continue;
+      const quiz = c.kind === 'quiz';
       push({
         id: `c-${c.id}-${day}`,
         date: atTime(day, c.start, c.remind),
-        title: c.title || subjectName(c.subjectId),
-        body: t.notifClassBody(fmtTime(c.start, t, rtl), c.place),
-        data: { url: '/timetable' },
+        title: c.title || (quiz ? t.quizTime : subjectName(c.subjectId)),
+        body: quiz ? t.notifQuizBody(fmtTime(c.start, t, rtl)) : t.notifClassBody(fmtTime(c.start, t, rtl), c.place),
+        data: { url: quiz ? '/quiz' : '/timetable' },
       });
     }
 
@@ -192,9 +204,30 @@ export function syncReminders(makePlan: () => Plan[], t: Strings): Promise<void>
   return running;
 }
 
+let freshChecked = false;
+
+/**
+ * After Android restores Mehnat on a new phone (Google account backup), the list of planned
+ * reminders comes back but the phone's alarms do not. The cache folder is never backed up,
+ * so a missing marker there means: forget the old list and plan every reminder again.
+ */
+async function clearIfRestored() {
+  if (freshChecked || Platform.OS === 'web') return;
+  freshChecked = true;
+  try {
+    const marker = new File(Paths.cache, 'mehnat-alarms-ok');
+    if (marker.exists) return;
+    await Notifications.cancelAllScheduledNotificationsAsync();
+    marker.create();
+  } catch {
+    // best effort
+  }
+}
+
 async function doSync(makePlan: () => Plan[], t: Strings) {
   try {
     if (!(await hasPermission())) return;
+    await clearIfRestored();
     await ensureChannels(t);
     const plan = makePlan();
     const wanted = new Map(plan.map((p) => [p.id, p]));

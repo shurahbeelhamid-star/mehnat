@@ -1,7 +1,9 @@
 import { router } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { SeriousStrip } from '../../components/SeriousStrip';
 import { Button, Card, Dot, Icon, IconButton, Num, ProgressBar, Ring, Screen, SectionTitle, TitleRow, Txt, useRow } from '../../components/ui';
+import { answeredOn, levelOf } from '../../lib/quiz';
 import { dayOfWeek } from '../../lib/dates';
 import { fmtDay, fmtDuration, fmtTime } from '../../lib/format';
 import { classesOn, daysLeft, minutesOn, sortExams, studyDaysThisWeek, toMinutes, topicShare } from '../../lib/stats';
@@ -44,10 +46,46 @@ export default function Today() {
 
   const isEmpty = !data.classes.length && !data.sessions.length && !data.cards.length && !data.exams.length;
   const tm = data.timer;
+  const quizDone = answeredOn(data.quiz, day);
+  const quizGoal = data.settings.quizGoal;
+  const level = levelOf(data.quiz.points);
 
   return (
     <Screen>
       <TitleRow title={greet} sub={fmtDay(day, t)} right={<IconButton name="settings-outline" label={t.settingsTitle} onPress={() => router.push('/settings')} />} />
+
+      {/* Quiz: its own big button at the top of the home page */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t.quizTitle}
+        onPress={() => router.push('/quiz')}
+        style={({ pressed }) => [styles.quiz, { backgroundColor: colors.accent }, pressed && { opacity: 0.9 }]}
+      >
+        <View style={{ flexDirection: row, alignItems: 'center', gap: 12 }}>
+          <View style={styles.quizIcon}>
+            <Icon name="help-circle" size={30} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt size={20} weight="bold" color="#FFFFFF">
+              {t.quizTitle}
+            </Txt>
+            <Txt size={13} color="#FFFFFFDD" numberOfLines={1}>
+              {`${t.levelNames[level.index]} · ${data.quiz.points} ${t.pointsWord}`}
+            </Txt>
+          </View>
+          <View style={[styles.quizGo, { backgroundColor: '#FFFFFF' }]}>
+            <Icon name="play" size={22} color={colors.accent} />
+          </View>
+        </View>
+        <View style={{ gap: 4 }}>
+          <View style={[styles.quizTrack, { flexDirection: row }]}>
+            <View style={{ width: `${Math.min(1, quizGoal ? quizDone / quizGoal : 0) * 100}%`, backgroundColor: '#FFFFFF', borderRadius: 4 }} />
+          </View>
+          <Txt size={12} weight="semi" color="#FFFFFFEE">
+            {quizDone >= quizGoal ? t.quizDoneToday : t.quizTodayOf(quizDone, quizGoal)}
+          </Txt>
+        </View>
+      </Pressable>
 
       {tm ? (
         <Card onPress={() => router.push('/timer')} label={t.open} style={{ flexDirection: row, alignItems: 'center', gap: 12, backgroundColor: colors.accentTint, borderColor: colors.accentTint }}>
@@ -93,6 +131,8 @@ export default function Today() {
         ) : null}
         {!tm ? <Button label={t.startFocus} icon="play" onPress={() => router.navigate('/focus')} /> : null}
       </Card>
+
+      {!isEmpty ? <SeriousStrip /> : null}
 
       {isEmpty ? (
         <Card style={{ gap: 10 }}>
@@ -141,7 +181,7 @@ export default function Today() {
                     <View style={[styles.bar, { backgroundColor: app.subjectColor(c.subjectId) }]} />
                     <View style={{ flex: 1, gap: 1 }}>
                       <Txt size={15} weight="semi" numberOfLines={1}>
-                        {c.title || app.subjectName(c.subjectId)}
+                        {c.title || (c.kind === 'quiz' ? `${t.quizTime} · ${app.subjectName(c.subjectId)}` : app.subjectName(c.subjectId))}
                       </Txt>
                       <Txt size={13} color={colors.muted} numberOfLines={1}>
                         {`${fmtTime(c.start, t, rtl)} – ${fmtTime(c.end, t, rtl)}${c.place ? ` · ${c.place}` : ''}`}
@@ -226,4 +266,8 @@ const styles = StyleSheet.create({
   bar: { width: 5, alignSelf: 'stretch', borderRadius: 3 },
   nowPill: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 },
   iconBox: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  quiz: { borderRadius: 20, padding: 16, gap: 12 },
+  quizIcon: { width: 50, height: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF33' },
+  quizGo: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  quizTrack: { height: 8, borderRadius: 4, backgroundColor: '#FFFFFF44', overflow: 'hidden' },
 });

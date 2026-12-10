@@ -2,16 +2,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, useColorScheme, Vibration } from 'react-native';
-import { cleanData, LIMITS } from './backup';
+import { cleanData, cleanMeta, emptyMeta, LIMITS, pickFolder, WEEK_MS, writeAutoFile, type BackupMeta } from './backup';
 import { addDays, keyOf, parseKey, today } from './dates';
 import { detectLang, detectWeekStart, isRTL, STRINGS, type Strings } from './i18n';
 import { buildPlan, cancelAllReminders, cancelTimerEnd, scheduleTimerEnd, syncReminders } from './notify';
+import { emptyQuiz, nextMem, POINTS_FAST, POINTS_RIGHT, quizStreak, totalCorrect, type Q } from './quiz';
 import { answer, START_EASE, type Grade } from './srs';
 import { dark as darkPalette, light as lightPalette, SUBJECT_COLORS, type Palette } from './theme';
-import type { ActiveTimer, Card, ClassSlot, Data, Deck, Exam, Lang, Settings, Subject } from './types';
+import type { ActiveTimer, Card, ClassSlot, Data, Deck, Exam, Lang, OwnQuestion, Settings, Subject } from './types';
 
 const KEY = 'mehnat.data.v1';
 const KEY_BAK = 'mehnat.data.v1.bak';
+const KEY_META = 'mehnat.backup.v1';
 
 export function newId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -32,11 +34,13 @@ export function defaultSettings(): Settings {
     examReminders: true,
     haptics: true,
     onboarded: false,
+    quizGoal: 20,
+    quizCap: 100,
   };
 }
 
 export function emptyData(settings?: Settings): Data {
-  return { subjects: [], classes: [], sessions: [], decks: [], cards: [], exams: [], reviews: {}, timer: null, settings: settings || defaultSettings() };
+  return { subjects: [], classes: [], sessions: [], decks: [], cards: [], exams: [], reviews: {}, timer: null, settings: settings || defaultSettings(), quiz: emptyQuiz() };
 }
 
 /** Seconds left on a timer right now. */
@@ -89,6 +93,22 @@ type Ctx = {
   addTopics: (examId: string, texts: string[]) => void;
   toggleTopic: (examId: string, topicId: string) => void;
   deleteTopic: (examId: string, topicId: string) => void;
+  // quiz
+  /** Saves one answer at once (so nothing is lost if the app closes). Returns the points earned. */
+  recordAnswer: (q: Q, correct: boolean, fast: boolean, perKey?: boolean[]) => number;
+  /** Marks a quiz as finished; returns badges earned now. */
+  finishQuiz: (answered: number, correct: number) => string[];
+  saveOwn: (o: OwnQuestion) => void;
+  deleteOwn: (id: string) => void;
+  setMathLevel: (n: number) => void;
+  // backup
+  backup: BackupMeta;
+  backupOverdue: boolean;
+  markFileSaved: () => void;
+  chooseFolder: () => Promise<'ok' | 'cancel' | 'fail'>;
+  forgetFolder: () => void;
+  runAutoBackup: (force?: boolean) => boolean;
+  setBackupRemind: (on: boolean) => void;
   // app
   updateSettings: (patch: Partial<Settings>) => void;
   finishOnboarding: (opts: { subjects: string[]; dailyGoal: number; reviewReminder: boolean }) => void;
@@ -108,6 +128,9 @@ const clean = (s: string, max: number) => s.replace(/\s+/g, ' ').trim().slice(0,
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<Data>(() => emptyData());
+  const [meta, setMeta] = useState<BackupMeta>(emptyMeta);
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
   const [ready, setReady] = useState(false);
   const [day, setDay] = useState(today());
   const [finished, setFinished] = useState<Finished | null>(null);
@@ -132,11 +155,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // try the next copy
         }
       }
+      let m = emptyMeta();
+      try {
+        const raw = await AsyncStorage.getItem(KEY_META);
+        if (raw) m = cleanMeta(JSON.parse(raw));
+      } catch {
+        // start with empty bookkeeping
+      }
       if (!alive) return;
       if (loaded) {
         setData(loaded);
+        latest.current = loaded;
         AsyncStorage.setItem(KEY_BAK, JSON.stringify(loaded)).catch(() => {});
       }
+      setMeta(m);
+      metaRef.current = m;
       setReady(true);
     })();
     return () => {
@@ -159,6 +192,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveTimer.current = setTimeout(flush, 250);
   }, [data, ready, flush]);
 
+  useEffect(() => {
+    if (!ready) return;
+    AsyncStorage.setItem(KEY_META, JSON.stringify(meta)).catch(() => {});
+  }, [meta, ready]);
+
+  // ---------- weekly automatic backup file ----------
+  const runAutoBackup = useCallback((force = false): boolean => {
+    const m = metaRef.current;
+    const d = latest.current;
+    if (!m.folderUri || !d.settings.onboarded || !hasContent(d)) return false;
+    if (!force && m.lastAutoAt && Date.now() - Date.parse(m.lastAutoAt) < WEEK_MS) return false;
+    // A broken folder is not retried on its own; the Backup tab asks the user to pick it again.
+    if (!force && m.autoError) return false;
+    const files = writeAutoFile(m.folderUri, d, m.autoFiles);
+    const next: BackupMeta = files ? { ...m, autoFiles: files, lastAutoAt: new Date().toISOString(), autoError: undefined } : { ...m, autoError: true };
+    metaRef.current = next;
+    setMeta(next);
+    return !!files;
+  }, []);
+
   // ---------- day change and app return ----------
   const [activeTick, setActiveTick] = useState(0);
   useEffect(() => {
@@ -166,10 +219,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (s === 'active') {
         setDay(today());
         setActiveTick((n) => n + 1);
-      } else flush();
+      } else {
+        flush();
+        // Leaving the app is a good moment for the weekly file: it then holds today's changes too.
+        if (s === 'background') runAutoBackup();
+      }
     });
     return () => sub.remove();
-  }, [flush]);
+  }, [flush, runAutoBackup]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const id = setTimeout(() => runAutoBackup(), 3000);
+    return () => clearTimeout(id);
+  }, [ready, runAutoBackup]);
 
   useEffect(() => {
     const next = parseKey(addDays(day, 1));
@@ -194,10 +257,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready || !data.settings.onboarded) return;
     const id = setTimeout(() => {
-      syncReminders(() => buildPlan(latest.current, t, rtl, subjectName), t);
+      syncReminders(() => buildPlan(latest.current, t, rtl, subjectName, backupDueDay(latest.current, metaRef.current)), t);
     }, 1200);
     return () => clearTimeout(id);
-  }, [data.classes, data.cards, data.exams, data.sessions, data.settings, data.subjects, day, activeTick, ready, t, rtl, subjectName]);
+  }, [data.classes, data.cards, data.exams, data.sessions, data.settings, data.subjects, day, activeTick, ready, t, rtl, subjectName, meta.lastFileAt, meta.remind]);
 
   // ---------- feedback ----------
   const hapticsOn = data.settings.haptics;
@@ -333,6 +396,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       subjects: p.subjects.filter((s) => s.id !== id),
       classes: p.classes.filter((c) => c.subjectId !== id),
       sessions: p.sessions.map((s) => (s.subjectId === id ? { ...s, subjectId: undefined } : s)),
+      quiz: { ...p.quiz, own: p.quiz.own.map((o) => (o.subjectId === id ? { ...o, subjectId: undefined } : o)) },
       decks: p.decks.map((d) => (d.subjectId === id ? { ...d, subjectId: undefined } : d)),
       exams: p.exams.map((e) => (e.subjectId === id ? { ...e, subjectId: undefined } : e)),
       timer: p.timer && p.timer.subjectId === id ? { ...p.timer, subjectId: undefined } : p.timer,
@@ -385,7 +449,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const deleteDeck = useCallback((id: string) => {
-    setData((p) => ({ ...p, decks: p.decks.filter((d) => d.id !== id), cards: p.cards.filter((c) => c.deckId !== id) }));
+    setData((p) => {
+      const gone = new Set(p.cards.filter((c) => c.deckId === id).map((c) => `c:${c.id}`));
+      const mem = Object.fromEntries(Object.entries(p.quiz.mem).filter(([k]) => !gone.has(k)));
+      return { ...p, decks: p.decks.filter((d) => d.id !== id), cards: p.cards.filter((c) => c.deckId !== id), quiz: { ...p.quiz, mem } };
+    });
   }, []);
 
   const saveCard = useCallback((c: { id?: string; deckId: string; front: string; back: string }) => {
@@ -402,8 +470,128 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const deleteCard = useCallback((id: string) => {
-    setData((p) => ({ ...p, cards: p.cards.filter((c) => c.id !== id) }));
+    setData((p) => {
+      const { [`c:${id}`]: _gone, ...mem } = p.quiz.mem;
+      return { ...p, cards: p.cards.filter((c) => c.id !== id), quiz: { ...p.quiz, mem } };
+    });
   }, []);
+
+  // ---------- quiz ----------
+  const recordAnswer = useCallback((q: Q, correct: boolean, fast: boolean, perKey?: boolean[]) => {
+    const d = today();
+    const pts = correct ? POINTS_RIGHT + (fast ? POINTS_FAST : 0) : 0;
+    setData((p) => {
+      const qz = p.quiz;
+      const mem = { ...qz.mem };
+      q.keys.forEach((k, i) => {
+        mem[k] = nextMem(mem[k], perKey ? perKey[i] : correct, d);
+      });
+      const day0 = qz.days[d] || { answered: 0, correct: 0, points: 0, quizzes: 0 };
+      const days = { ...qz.days, [d]: { ...day0, answered: day0.answered + 1, correct: day0.correct + (correct ? 1 : 0), points: day0.points + pts } };
+      const row = { ...(qz.subj[d] || {}) };
+      const cur = row[q.subjectKey] || [0, 0];
+      row[q.subjectKey] = [cur[0] + 1, cur[1] + (correct ? 1 : 0)];
+      const subj = { ...qz.subj, [d]: row };
+      for (const obj of [days, subj] as Record<string, unknown>[]) {
+        const keys = Object.keys(obj);
+        if (keys.length > 400) for (const k of keys.sort().slice(0, keys.length - 400)) delete obj[k];
+      }
+      let topics = qz.topics;
+      if (q.topic) {
+        const tk = `${q.subjectKey}|${q.topic}`;
+        const tc = topics[tk] || [0, 0];
+        topics = { ...topics, [tk]: [tc[0] + 1, tc[1] + (correct ? 1 : 0)] };
+      }
+      let mathMistakes = qz.mathMistakes;
+      if (q.mathItem) {
+        if (!correct && !q.mistakeId) mathMistakes = [...mathMistakes, { id: newId(), ...q.mathItem }].slice(-LIMITS.mathMistakes);
+        if (correct && q.mistakeId) mathMistakes = mathMistakes.filter((m) => m.id !== q.mistakeId);
+      }
+      return { ...p, quiz: { ...qz, mem, days, subj, topics, mathMistakes, points: qz.points + pts } };
+    });
+    return pts;
+  }, []);
+
+  const finishQuiz = useCallback((answered: number, correct: number) => {
+    const d = today();
+    const qz = latest.current.quiz;
+    const day0 = qz.days[d] || { answered: 0, correct: 0, points: 0, quizzes: 0 };
+    const after = { ...qz, days: { ...qz.days, [d]: { ...day0, quizzes: day0.quizzes + 1 } } };
+    const fresh: string[] = [];
+    if (!qz.badges.streak7 && quizStreak(after, d) >= 7) fresh.push('streak7');
+    if (!qz.badges.correct100 && totalCorrect(after) >= 100) fresh.push('correct100');
+    if (!qz.badges.perfect && answered >= 5 && correct === answered) fresh.push('perfect');
+    setData((p) => {
+      const pd = p.quiz.days[d] || { answered: 0, correct: 0, points: 0, quizzes: 0 };
+      const badges = { ...p.quiz.badges };
+      for (const b of fresh) if (!badges[b]) badges[b] = d;
+      return { ...p, quiz: { ...p.quiz, days: { ...p.quiz.days, [d]: { ...pd, quizzes: pd.quizzes + 1 } }, badges } };
+    });
+    return fresh;
+  }, []);
+
+  const saveOwn = useCallback((o: OwnQuestion) => {
+    const q: OwnQuestion = {
+      ...o,
+      text: o.text.trim().slice(0, 500),
+      topic: clean(o.topic, 60),
+      options: o.type === 'mcq' ? o.options.map((x) => x.trim().slice(0, 200)) : [],
+      answer: o.type === 'typed' ? o.answer.trim().slice(0, 200) : '',
+    };
+    if (!q.text) return;
+    setData((p) => {
+      const i = p.quiz.own.findIndex((x) => x.id === q.id);
+      if (i >= 0) {
+        const own = [...p.quiz.own];
+        own[i] = q;
+        // A changed question starts fresh in the smart repetition.
+        const { [`q:${q.id}`]: _old, ...mem } = p.quiz.mem;
+        return { ...p, quiz: { ...p.quiz, own, mem } };
+      }
+      if (p.quiz.own.length >= LIMITS.own) return p;
+      return { ...p, quiz: { ...p.quiz, own: [...p.quiz.own, q] } };
+    });
+  }, []);
+
+  const deleteOwn = useCallback((id: string) => {
+    setData((p) => {
+      const { [`q:${id}`]: _gone, ...mem } = p.quiz.mem;
+      return { ...p, quiz: { ...p.quiz, own: p.quiz.own.filter((o) => o.id !== id), mem } };
+    });
+  }, []);
+
+  const setMathLevel = useCallback((n: number) => {
+    setData((p) => ({ ...p, quiz: { ...p.quiz, mathLevel: Math.max(1, Math.min(10, Math.round(n))) } }));
+  }, []);
+
+  // ---------- backup ----------
+  const markFileSaved = useCallback(() => {
+    setMeta((m) => ({ ...m, lastFileAt: new Date().toISOString() }));
+  }, []);
+
+  const chooseFolder = useCallback(async (): Promise<'ok' | 'cancel' | 'fail'> => {
+    const picked = await pickFolder();
+    if (!picked) return 'cancel';
+    const m: BackupMeta = { ...metaRef.current, folderUri: picked.uri, folderLabel: picked.label, autoFiles: [], autoError: undefined };
+    metaRef.current = m;
+    setMeta(m);
+    // Write the first file right away, so the user sees it works.
+    if (!hasContent(latest.current)) return 'ok';
+    return runAutoBackup(true) ? 'ok' : 'fail';
+  }, [runAutoBackup]);
+
+  const forgetFolder = useCallback(() => {
+    setMeta((m) => ({ ...m, folderUri: undefined, folderLabel: undefined, autoFiles: [], autoError: undefined, lastAutoAt: undefined }));
+  }, []);
+
+  const setBackupRemind = useCallback((on: boolean) => {
+    setMeta((m) => ({ ...m, remind: on }));
+  }, []);
+
+  const backupOverdue = useMemo(() => {
+    const due = backupDueDay(data, meta);
+    return !!due && due <= day;
+  }, [data, meta, day]);
 
   /** update = false is practice: it counts the answer but does not change when the card comes back. */
   const answerCard = useCallback((id: string, grade: Grade, update: boolean) => {
@@ -492,8 +680,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const fresh = emptyData(s);
     latest.current = fresh;
     setData(fresh);
+    metaRef.current = emptyMeta();
+    setMeta(emptyMeta());
     try {
-      await AsyncStorage.multiRemove([KEY, KEY_BAK]);
+      await AsyncStorage.multiRemove([KEY, KEY_BAK, KEY_META]);
     } catch {
       // ignore
     }
@@ -537,13 +727,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       addTopics,
       toggleTopic,
       deleteTopic,
+      recordAnswer,
+      finishQuiz,
+      saveOwn,
+      deleteOwn,
+      setMathLevel,
+      backup: meta,
+      backupOverdue,
+      markFileSaved,
+      chooseFolder,
+      forgetFolder,
+      runAutoBackup,
+      setBackupRemind,
       updateSettings,
       finishOnboarding,
       replaceAll,
       resetAll,
     }),
-    [ready, data, day, t, lang, rtl, colors, isDark, tap, subjectById, subjectName, subjectColor, addSubject, updateSubject, deleteSubject, saveClass, deleteClass, addSession, deleteSession, startTimer, pauseTimer, resumeTimer, stopTimer, finished, clearFinished, saveDeck, deleteDeck, saveCard, deleteCard, answerCard, resetCard, saveExam, deleteExam, addTopics, toggleTopic, deleteTopic, updateSettings, finishOnboarding, replaceAll, resetAll],
+    [ready, data, day, t, lang, rtl, colors, isDark, tap, subjectById, subjectName, subjectColor, addSubject, updateSubject, deleteSubject, saveClass, deleteClass, addSession, deleteSession, startTimer, pauseTimer, resumeTimer, stopTimer, finished, clearFinished, saveDeck, deleteDeck, saveCard, deleteCard, answerCard, resetCard, saveExam, deleteExam, addTopics, toggleTopic, deleteTopic, recordAnswer, finishQuiz, saveOwn, deleteOwn, setMathLevel, meta, backupOverdue, markFileSaved, chooseFolder, forgetFolder, runAutoBackup, setBackupRemind, updateSettings, finishOnboarding, replaceAll, resetAll],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+/** Something worth backing up. */
+function hasContent(d: Data): boolean {
+  return !!(d.subjects.length || d.cards.length || d.sessions.length || d.exams.length || d.classes.length || d.quiz.own.length);
+}
+
+/**
+ * The day the "keep a copy" reminder is due: a week after the last backup file the user
+ * saved, or a week after the first subject when none was saved yet. null = no reminder.
+ */
+export function backupDueDay(d: Data, m: BackupMeta): string | null {
+  if (!m.remind || !d.settings.onboarded || !hasContent(d)) return null;
+  if (m.lastFileAt) return addDays(keyOf(new Date(m.lastFileAt)), 7);
+  const first = d.subjects.reduce((min, s) => (s.createdAt < min ? s.createdAt : min), today());
+  return addDays(first, 7);
 }

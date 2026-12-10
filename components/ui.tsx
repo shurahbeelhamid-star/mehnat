@@ -25,11 +25,27 @@ import type { Lang } from '../lib/types';
 
 const LATIN: Lang[] = ['en', 'es', 'id', 'pt', 'fr', 'tr'];
 
-export function textLook(lang: Lang, size: number, weight: 'regular' | 'semi' | 'bold'): TextStyle {
+/** Font, size and spacing for a language. Pass input = true for text boxes (they keep their own side padding). */
+export function textLook(lang: Lang, size: number, weight: 'regular' | 'semi' | 'bold', input = false): TextStyle {
   if (lang === 'ur') {
     const fs = size + 1;
-    // Nastaliq letters rise above the line; the top padding keeps them from being cut.
-    return { fontFamily: fonts.urdu, fontSize: fs, lineHeight: Math.round(fs * 2), paddingTop: Math.round(fs * 0.45) };
+    if (input) return { fontFamily: fonts.urdu, fontSize: fs, lineHeight: Math.round(fs * 2), paddingTop: Math.round(fs * 0.45) };
+    // Nastaliq letters (Gulzar) reach far outside their box: up to 0.7 of the font
+    // size above the line and half of it to the right (the top stroke of ک and گ).
+    // The padding keeps them inside the text box so they are never cut; the negative
+    // side margins keep the text lined up with everything else.
+    const right = Math.round(fs * 0.55);
+    const left = Math.round(fs * 0.2);
+    return {
+      fontFamily: fonts.urdu,
+      fontSize: fs,
+      lineHeight: Math.round(fs * 2.0),
+      paddingTop: Math.round(fs * 0.62),
+      paddingRight: right,
+      marginRight: -right,
+      paddingLeft: left,
+      marginLeft: -left,
+    };
   }
   if (LATIN.includes(lang)) {
     return {
@@ -498,7 +514,7 @@ export function Field({
       blurOnSubmit={!multiline && !onSubmit}
       style={[
         styles.field,
-        textLook(lang, 16, 'regular'),
+        textLook(lang, 16, 'regular', true),
         {
           color: colors.text,
           backgroundColor: soft ? colors.cardSoft : colors.card,

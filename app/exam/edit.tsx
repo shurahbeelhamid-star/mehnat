@@ -47,7 +47,7 @@ export default function ExamEdit() {
     if (!name.trim()) return setError(t.nameNeeded);
     if (!date) return setError(t.dateNeeded);
     const id = existing?.id ?? newId();
-    app.saveExam({ id, name, subjectId, date, time, place, topics: existing?.topics ?? [], remind });
+    app.saveExam({ id, name, subjectId, date, time, place, topics: existing?.topics ?? [], remind, quizGoal: existing?.quizGoal });
     app.tap('success');
     if (remind && data.settings.examReminders) {
       const ok = await askPermission(t);

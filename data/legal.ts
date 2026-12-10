@@ -1,5 +1,5 @@
 // Full legal texts. The English text is the official version.
-export const LEGAL_DATE = '8 December 2026';
+export const LEGAL_DATE = '10 December 2026';
 
 type Doc = { title: string; sections: { h: string; p: string }[] };
 
@@ -13,7 +13,7 @@ export const LEGAL: Record<'privacy' | 'terms', Doc> = {
       },
       {
         h: 'Information stored on your phone',
-        p: 'Mehnat stores the subjects you add, your timetable, your study time, your flashcards and how you answered them, your exams and topics, your reminder times and your app settings (such as language and theme). This information is saved only in the app’s private storage on your device. DataPips does not receive, see or store any of it.',
+        p: 'Mehnat stores the subjects you add, your timetable, your study time, your flashcards and how you answered them, your quiz questions, answers, points and badges, your exams and topics, your reminder times and your app settings (such as language and theme). This information is saved only in the app’s private storage on your device. DataPips does not receive, see or store any of it.',
       },
       {
         h: 'Information we collect',
@@ -25,7 +25,7 @@ export const LEGAL: Record<'privacy' | 'terms', Doc> = {
       },
       {
         h: 'Backups',
-        p: 'If you choose “Save backup file”, Mehnat creates a file with your data and opens your phone’s share menu. You decide where that file goes (for example Google Drive, email or WhatsApp), and that service’s own privacy policy applies to it. If Android backup is turned on in your phone settings, Android may also back up Mehnat’s data to your own Google account. This is handled by Google under Google’s privacy policy; DataPips cannot access it.',
+        p: 'If you choose “Save backup file”, Mehnat creates a file with your data and opens your phone’s share menu. You decide where that file goes (for example Google Drive, email or WhatsApp), and that service’s own privacy policy applies to it. If you choose a folder for the weekly backup file, Mehnat saves a backup file in that folder on your phone once a week and keeps only the newest few; you can stop this at any time. Study reports (PDF) are made on your phone and shared only where you choose. If Android backup is turned on in your phone settings, Android may also back up Mehnat’s data to your own Google account. This is handled by Google under Google’s privacy policy; DataPips cannot access it.',
       },
       {
         h: 'Deleting your data',
