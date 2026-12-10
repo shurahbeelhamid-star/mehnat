@@ -258,8 +258,8 @@ export function buildQuiz(data: Data, mode: Mode, src: Source, n: number, day: s
   // One "match the pairs" question in longer quizzes, when there are enough short cards.
   const wantMatch = mode !== 'challenge' && n >= 8 && list.filter((x) => !x.own).length >= 6;
   const match = wantMatch ? matchQuestion(shuffle(list.slice(0, 12))) : null;
-  const used = new Set(match?.keys || []);
-  const rest = list.filter((x) => !used.has(x.key));
+  // The cards in the match can still be asked one by one, so small decks still get a full quiz.
+  const rest = list;
   for (let i = 0; out.length < n - (match ? 1 : 0) && rest.length; i++) {
     const it = rest[i % rest.length];
     if (i >= rest.length && mode !== 'challenge') break; // only the challenge repeats questions
